@@ -1,0 +1,55 @@
+name: Preflight - media tool compatibility
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install and verify Python packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install edge-tts==7.4.2 feedparser
+          python --version
+          ffmpeg -version
+          ffprobe -version
+          python -c "import edge_tts, feedparser; print('Python imports: OK')"
+
+      - name: Generate a short English voice sample
+        run: |
+          edge-tts --voice en-US-AriaNeural --text "This is a compatibility test for the daily technology video project." --write-media sample.mp3
+          test -s sample.mp3
+          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 sample.mp3
+
+      - name: Render a vertical MP4 test
+        run: |
+          ffmpeg -y -f lavfi -i "color=c=black:s=1080x1920:d=4:r=30" -i sample.mp3 -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart preflight-test.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,codec_name -of default=noprint_wrappers=1 preflight-test.mp4
+          test -s preflight-test.mp4
+
+      - name: Upload test files
+        uses: actions/upload-artifact@v4
+        with:
+          name: preflight-media-test
+          path: |
+            sample.mp3
+            preflight-test.mp4
+          retention-days: 1
